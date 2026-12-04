@@ -11,7 +11,7 @@ const { chromium } = require('playwright');
   const exe = process.argv[3] || process.env.CHROME_PATH;
   const browser = await chromium.launch(exe ? { executablePath: exe } : {});
   const page = await browser.newPage();
-  const url = 'file://' + path.resolve(__dirname, '..', 'index.html') + '?all=1&print=1';
+  const url = 'file://' + path.resolve(__dirname, '..', 'print.html') + '?all=1&print=1';
   await page.goto(url);
   await page.waitForSelector('body[data-ready="1"]');
   await page.waitForTimeout(300);
