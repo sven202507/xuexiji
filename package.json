@@ -1,0 +1,12 @@
+{
+  "name": "xuexiji",
+  "version": "1.0.0",
+  "private": true,
+  "description": "学习闯关板：大班孩子实体学习工作台的卡片生成与打印工具",
+  "scripts": {
+    "pdf": "node tools/export-pdf.js \"dist/学习闯关板-全套卡片.pdf\""
+  },
+  "devDependencies": {
+    "playwright": "^1.40.0"
+  }
+}

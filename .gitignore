@@ -1,0 +1,5 @@
+node_modules/
+dist/png/
+dist/*.png
+dist/test.pdf
+.DS_Store
