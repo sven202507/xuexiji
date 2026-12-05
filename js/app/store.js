@@ -20,9 +20,9 @@
   const BOX_DAYS = [1, 3, 7];
 
   /* 一局结束：记录星星、弱项、错题 */
-  function finishRound(level, mode, results) {
+  function finishRound(level, mode, results, starsOverride) {
     const errors = results.filter(r => !r.ok).length, total = results.length;
-    const stars = errors <= 1 ? 3 : errors <= 3 ? 2 : 1;
+    const stars = starsOverride || (errors <= 1 ? 3 : errors <= 3 ? 2 : 1);
     s.log.push({ day: today(), level, mode, errors, total });
     if (s.log.length > 300) s.log = s.log.slice(-300);
 

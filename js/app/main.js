@@ -1,6 +1,6 @@
 /* 学习机主程序：开始 → 地图 → 小岛 → 关卡（学一学 → 玩游戏 → 得卡片）；卡册、复习、宝箱、家长区 */
 (function () {
-  const { LEVELS, WORLDS, TAGS, shuffle } = window.LEARN;
+  const { LEVELS, WORLDS, STAGES, TAGS, shuffle } = window.LEARN;
   const { say, sfx } = window.Voice;
   const app = document.getElementById('app');
   const byCode = Object.fromEntries(LEVELS.map(l => [l.code, l]));
@@ -59,15 +59,25 @@
   /* ---------- 小岛：关卡路线 ---------- */
   function world(k) {
     const w = WORLDS[k], s = S(), ls = LEVELS.filter(l => l.world === k);
-    const nodes = ls.map((l, i) => {
-      const st = s.levels[l.code], unlocked = s.settings.unlockAll || i === 0 || (s.levels[ls[i - 1].code] || {}).done;
-      const monster = Object.entries(s.weak).some(([t, x]) => x.level === l.code);
-      return `<button class="node ${unlocked ? '' : 'locked'} ${st && st.done ? 'done' : ''}" data-c="${l.code}" ${unlocked ? '' : 'disabled'} style="--i:${i}">
-        <span class="nicon">${unlocked ? l.icon : '🔒'}</span><span class="nname">${esc(l.name)}</span>
-        <span class="nstars">${st ? stars(st.stars) : '☆☆☆'}</span>${monster ? '<span class="nmon">👾</span>' : ''}</button>`;
+    const done = c => (s.levels[c] || {}).done;
+    // 热身、大班冲刺：全部打开；一年级预备：大班冲刺过一半后按顺序打开
+    const nowLs = ls.filter(l => l.stage === 'now'), nowDone = nowLs.filter(l => done(l.code)).length;
+    const nextOpen = s.settings.unlockAll || nowDone >= Math.ceil(nowLs.length / 2);
+    const sections = STAGES.map(stg => {
+      const group = ls.filter(l => l.stage === stg.key); if (!group.length) return '';
+      const nodes = group.map((l, i) => {
+        const st = s.levels[l.code];
+        const unlocked = stg.key !== 'next' || s.settings.unlockAll || (nextOpen && (i === 0 || done(group[i - 1].code)));
+        const monster = Object.entries(s.weak).some(([t, x]) => x.level === l.code);
+        return `<button class="node ${unlocked ? '' : 'locked'} ${st && st.done ? 'done' : ''}" data-c="${l.code}" ${unlocked ? '' : 'disabled'} style="--i:${i}">
+          <span class="nicon">${unlocked ? l.icon : '🔒'}</span><span class="nname">${esc(l.name)}</span>
+          <span class="nstars">${st ? stars(st.stars) : '☆☆☆'}</span>${monster ? '<span class="nmon">👾</span>' : ''}</button>`;
+      }).join('');
+      const gdone = group.filter(l => done(l.code)).length;
+      const lockNote = stg.key === 'next' && !nextOpen ? `<span class="locknote">🔒 大班冲刺闯过 ${Math.ceil(nowLs.length / 2)} 关就能打开（现在 ${nowDone} 关）</span>` : '';
+      return `<section class="stage stage-${stg.key}"><h3><b>${stg.name}</b><small>${stg.note}　${gdone} / ${group.length}</small>${lockNote}</h3><div class="path">${nodes}</div></section>`;
     }).join('');
-    view(`<header class="bar"><button class="round back">⬅</button><h2>${w.icon} ${w.name}</h2><span class="spacer"></span></header>
-      <div class="path">${nodes}</div>`, 'screen-world');
+    view(`<header class="bar"><button class="round back">⬅</button><h2>${w.icon} ${w.name}</h2><span class="spacer"></span></header>${sections}`, 'screen-world');
     app.style.background = w.bg; app.style.setProperty('--c', w.color);
     say(w.name);
     on('.back', home);
@@ -77,7 +87,8 @@
   /* ---------- 关卡：学一学 ---------- */
   function itemHTML(l, it) {
     const big = PY_WORLD(l.world) ? `<span class="py">${Games.pyText(it[0])}</span>` : esc(it[0]);
-    return `<button class="learnitem" data-s="${esc(it[1])}" data-h="${esc(it[2] || '')}"><span class="lbig">${big}</span><span class="lhint">${esc(it[2] || '')}</span></button>`;
+    const long = String(it[0]).length > (PY_WORLD(l.world) ? 6 : 3);
+    return `<button class="learnitem ${long ? 'long' : ''}" data-s="${esc(it[1])}" data-h="${esc(it[2] || '')}"><span class="lbig">${big}</span><span class="lhint">${esc(it[2] || '')}</span></button>`;
   }
   function level(code) {
     const l = byCode[code], w = WORLDS[l.world], s = S();
@@ -88,7 +99,7 @@
       ${weakTags.length ? `<button class="btn big red fight">👾 打怪兽</button>` : ''}</div>`, 'screen-level');
     app.style.background = w.bg; app.style.setProperty('--c', w.color);
     say(`${l.name}。先点一点，听一听。`);
-    const speakItem = el => (el.dataset.h && !/^[🍎🐟]/.test(el.dataset.h) && PY_WORLD(l.world) ? `${el.dataset.h}，${el.dataset.s}` : el.dataset.s);
+    const speakItem = el => (PY_WORLD(l.world) && /[\u4e00-\u9fa5]/.test(el.dataset.h) ? `${el.dataset.h}，${el.dataset.s}` : el.dataset.s);
     on('.learnitem', el => { el.classList.remove('hop'); void el.offsetWidth; el.classList.add('hop'); say(speakItem(el)); });
     on('.listen', async () => { for (const el of app.querySelectorAll('.learnitem')) { el.classList.add('hop'); await say(speakItem(el)); el.classList.remove('hop'); } });
     on('.back', () => world(l.world));
@@ -97,22 +108,35 @@
   }
 
   /* ---------- 玩游戏 ---------- */
+  /* 每题都用题库现生成，尽量不重复 */
   function makeQuestions(l, n, tags) {
-    let pool = shuffle(l.bank).map(g => g());
-    if (tags) pool = pool.filter(q => tags.includes(q.tag));
-    const out = [];
-    while (out.length < n && pool.length) out.push(pool[out.length % pool.length]);
-    // 重复用到同一道题生成器时重新生成一份，让选项顺序不一样
-    return out.map((q, i) => i >= pool.length ? (l.bank.map(g => g()).find(x => x.tag === q.tag && x.answer !== q.answer) || q) : q);
+    let gens = shuffle(l.bank);
+    if (tags) { const f = gens.filter(g => tags.includes(g().tag)); if (f.length) gens = f; }
+    const out = [], seen = new Set();
+    for (let i = 0; out.length < n && i < n * 8; i++) {
+      const q = gens[i % gens.length]();
+      const key = [q.ask, q.show, q.answer, q.trace].join('|');
+      if (seen.has(key) && i < n * 6) continue;
+      seen.add(key); out.push(q);
+    }
+    return out;
   }
   async function play(code, mode, tags) {
     const l = byCode[code], w = WORLDS[l.world];
     const game = l.game || w.game;
-    const qs = makeQuestions(l, mode === 'fight' ? 6 : (game === 'trace' ? 5 : 8), tags);
     view('', 'screen-game'); app.style.background = w.bg; app.style.setProperty('--c', w.color);
-    const res = game === 'trace' ? await Games.trace(app, qs) : await Games.pick(app, qs, { skin: game });
+    let res, starsOverride;
+    if (game === 'fishing') res = await Games.fishing(app, l.rounds());
+    else if (game === 'rocket') {
+      res = await Games.rocket(app, () => { const q = l.make(); q.input = 'pad'; q.show = q.ask; return q; }, l.seconds || 60);
+      if (res) { const ok = res.filter(x => x.ok).length; starsOverride = ok >= 15 ? 3 : ok >= 10 ? 2 : 1; }
+    } else {
+      const qs = makeQuestions(l, mode === 'fight' ? 6 : (l.count || (game === 'trace' ? 5 : 8)), tags);
+      res = game === 'trace' ? await Games.trace(app, qs) : await Games.pick(app, qs, { skin: game, speed: l.speed });
+    }
     if (!res) return level(code);
-    const r = Store.finishRound(code, mode, res);
+    if (!res.length) return level(code);
+    const r = Store.finishRound(code, mode, res, starsOverride);
     result(code, mode, r, res);
   }
 
@@ -190,7 +214,7 @@
     const batch = shuffle(due).slice(0, 8);
     view('', 'screen-game'); app.style.background = 'linear-gradient(#fde2f3,#fff5fb)';
     await say('复习时间到！这些是之前错过的题。');
-    const res = await Games.pick(app, batch.map(x => ({ ...x.q, options: shuffle(x.q.options) })), { skin: 'balloon' });
+    const res = await Games.pick(app, batch.map(x => ({ ...x.q, options: x.q.options ? shuffle(x.q.options) : undefined })), { skin: 'balloon' });
     if (!res) return home();
     res.forEach((r, i) => Store.reviewResult(batch[i].key, r.ok));
     const byLevel = {};
